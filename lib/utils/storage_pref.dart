@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recogniz
     show deviceTouchSlop;
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/http/constants.dart';
+import 'package:PiliPlus/http/sponsor_block_server.dart';
 import 'package:PiliPlus/models/common/bar_hide_type.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamic_badge_mode.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -346,10 +347,29 @@ abstract final class Pref {
   static bool get blockToast =>
       _setting.get(SettingBoxKey.blockToast, defaultValue: true);
 
-  static String get blockServer => _setting.get(
-    SettingBoxKey.blockServer,
-    defaultValue: HttpString.sponsorBlockBaseUrl,
-  );
+  static String get blockServer {
+    final server = _setting.get(
+      SettingBoxKey.blockServer,
+      defaultValue: HttpString.sponsorBlockBaseUrl,
+    );
+    // The retired default server is replaced by the current one.
+    return isRetiredServer(server) ? HttpString.sponsorBlockBaseUrl : server;
+  }
+
+  /// Whether to use the official node list instead of [blockServer].
+  ///
+  /// Without a stored choice, users of the retired default server follow the
+  /// official nodes, while a self-configured server is kept.
+  static bool get blockFollowOfficial {
+    final stored = _setting.get(SettingBoxKey.blockFollowOfficial);
+    if (stored is bool) return stored;
+    final server = _setting.get(SettingBoxKey.blockServer);
+    return server is! String || isRetiredServer(server);
+  }
+
+  /// Node SponsorBlock requests start from.
+  static String get blockActiveServer =>
+      _setting.get(SettingBoxKey.blockActiveServer, defaultValue: '');
 
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);

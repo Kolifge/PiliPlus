@@ -20,6 +20,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The Windows runner image no longer ships unzip, which flutter-action uses to unpack the SDK.
+      - name: Add unzip
+        run: choco install unzip -y --no-progress
+
       - name: Setup flutter
         uses: subosito/flutter-action@v2
         with:

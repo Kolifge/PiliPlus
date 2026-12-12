@@ -61,7 +61,11 @@ class DetailItem extends StatelessWidget {
           .map(
             (item) => ListTile(
               dense: true,
-              title: Text(SegmentType.values.byName(item.category).title),
+              title: Text(
+                // Segments are stored unfiltered, so the server may know
+                // categories this client doesn't.
+                SegmentType.tryParse(item.category)?.title ?? item.category,
+              ),
               contentPadding: const .only(left: 16, right: 8),
               subtitle: Text(
                 '${DurationUtils.formatDuration(item.segment.first / 1000)} 至 ${DurationUtils.formatDuration(item.segment[1] / 1000)}',

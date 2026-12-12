@@ -114,6 +114,9 @@ enum SegmentType {
   ),
   ;
 
+  /// The type called [name], or null for a category this client doesn't know.
+  static SegmentType? tryParse(String name) => values.asNameMap()[name];
+
   /// from https://github.com/hanydd/BilibiliSponsorBlock/blob/master/public/_locales/zh_CN/messages.json
   final String title;
   final String shortTitle;
