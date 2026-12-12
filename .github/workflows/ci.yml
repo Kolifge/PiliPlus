@@ -34,6 +34,14 @@ jobs:
                   flutter-version-file: pubspec.yaml
                   cache: true
 
+            # `flutter test` builds the native assets of the Linux desktop plugins
+            # on the host, which needs the same development packages as the Linux
+            # build.
+            - name: Install dependencies
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libgtk-3-dev webkit2gtk-4.1 libasound2-dev libmpv-dev elfutils
+
             # Same patch set as the Android build. Also runs `flutter pub get`.
             - name: Apply Patch
               shell: pwsh
