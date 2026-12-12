@@ -39,8 +39,10 @@ jobs:
               shell: pwsh
               run: lib/scripts/patch.ps1 Android
 
+            # The upstream sources carry info-level findings; only warnings and
+            # errors are fatal here.
             - name: Analyze
-              run: flutter analyze
+              run: flutter analyze --no-fatal-infos
 
             - name: Test
               run: flutter test
