@@ -206,7 +206,9 @@ abstract final class SettingBoxKey {
       blockUserID = 'blockUserID',
       blockToast = 'blockToast',
       blockServer = 'blockServer',
-      blockTrack = 'blockTrack';
+      blockTrack = 'blockTrack',
+      blockFollowOfficial = 'blockFollowOfficial',
+      blockActiveServer = 'blockActiveServer';
 
   static const String enableShowDanmaku = 'enableShowDanmaku',
       enableShowLiveDanmaku = 'enableShowLiveDanmaku',

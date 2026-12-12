@@ -1,37 +1,120 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block_api.dart';
+import 'package:PiliPlus/http/sponsor_block_server.dart';
 import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
-/// Client of the community SponsorBlock server, see
+/// Client of the community SponsorBlock server network, see
 /// https://github.com/BilibiliSponsorBlock/plugin
 abstract final class SponsorBlock {
-  static String get _server => Pref.blockServer;
+  static final _random = Random();
 
-  static Options _options(String method) => Options(
-    method: method,
-    headers: kDebugMode
-        ? null
-        : {
-            'origin': Constants.appName,
-            'x-ext-version': BuildConfig.versionName,
-          },
-    // Requests are not tied to a Bilibili account, so no credentials are sent.
-    // Failures surface through the returned state instead of a toast.
-    extra: const {'account': NoAccount(), 'silent': true},
-    validateStatus: (status) => true,
+  static final _router = SponsorBlockRouter(
+    _nodes,
+    _send,
+    () => Pref.blockActiveServer,
+    (address) => GStorage.setting.put(SettingBoxKey.blockActiveServer, address),
+    () => DateTime.now().millisecondsSinceEpoch,
+    _random.nextDouble,
   );
+
+  static const _defaultTimeout = Duration(seconds: 15);
+  static const _lookupTimeout = Duration(seconds: 6);
+
+  /// Mirrors hand writes to the primary server, so a write that fails on the
+  /// network usually means the primary is offline.
+  static const _offline = '服务端主节点离线或不可用，请稍后重试';
+
+  /// Node the next request starts from.
+  static String get activeNode => _router.activeNode;
+
+  static List<SponsorBlockNode> _nodes() {
+    if (Pref.blockFollowOfficial) return officialSponsorBlockNodes;
+    final address = Pref.blockServer.trim();
+    return [
+      SponsorBlockNode(
+        address.isEmpty ? HttpString.sponsorBlockBaseUrl : address,
+      ),
+    ];
+  }
+
+  static Future<SponsorBlockReply> _send(
+    String method,
+    String url,
+    Object? data,
+    Duration timeout,
+  ) async {
+    final res = await Request().request<Object?>(
+      url,
+      data: data,
+      options: Options(
+        method: method,
+        headers: kDebugMode
+            ? null
+            : {
+                'origin': Constants.appName,
+                'x-ext-version': BuildConfig.versionName,
+              },
+        connectTimeout: timeout,
+        sendTimeout: timeout,
+        receiveTimeout: timeout,
+        // Requests are not tied to a Bilibili account, so no credentials are
+        // sent. Failover is up to the node router, and failures surface
+        // through the returned state instead of a toast.
+        extra: const {'account': NoAccount(), 'noRetry': true, 'silent': true},
+        validateStatus: (status) => true,
+      ),
+    );
+    return SponsorBlockReply(res.statusCode ?? -1, res.data);
+  }
+
+  static Future<SponsorBlockReply> _get(
+    String endpoint, {
+    SponsorBlockRetry retry = SponsorBlockRetry.none,
+    Duration timeout = _defaultTimeout,
+    bool Function(SponsorBlockReply reply)? validate,
+  }) => _router.request(
+    'GET',
+    endpoint,
+    retry: retry,
+    timeout: timeout,
+    validate: validate,
+  );
+
+  static Future<SponsorBlockReply> _post(String endpoint, {Object? data}) =>
+      _router.request('POST', endpoint, data: data);
+
+  static bool _isList(SponsorBlockReply reply) =>
+      reply.status != 200 || reply.data is List;
+
+  static LoadingState<T> _error<T>(SponsorBlockReply reply) => getErrMsg(
+    Response(
+      // A request that no server answered carries its reason in `message`.
+      data: reply.status < 0 && reply.data is! Map
+          ? {'message': reply.data}
+          : reply.data,
+      statusCode: reply.status,
+      requestOptions: RequestOptions(path: ''),
+    ),
+  );
+
+  static LoadingState<T> _writeError<T>(SponsorBlockReply reply) =>
+      reply.isNodeFailure ? const Error(_offline) : _error(reply);
 
   static Error getErrMsg(Response res) {
     String statusMessage = switch (res.statusCode) {
@@ -59,20 +142,6 @@ abstract final class SponsorBlock {
       ? Constants.userAgent
       : '${Constants.appName}/${BuildConfig.versionName}';
 
-  static String _api(String endpoint) => '$_server/api/$endpoint';
-
-  static Future<Response> _get(String endpoint) => Request().request<Object?>(
-    _api(endpoint),
-    options: _options('GET'),
-  );
-
-  static Future<Response> _post(String endpoint, {Object? data}) =>
-      Request().request<Object?>(
-        _api(endpoint),
-        data: data,
-        options: _options('POST'),
-      );
-
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
     required int cid,
@@ -82,14 +151,17 @@ abstract final class SponsorBlock {
         'videoID': bvid,
         'cid': cid,
       }),
+      retry: SponsorBlockRetry.all,
+      timeout: _lookupTimeout,
+      validate: _isList,
     );
 
-    if (res.statusCode == 200) {
+    if (res.status == 200) {
       if (res.data case final List list) {
         return Success([for (final i in list) SegmentItemModel.fromJson(i)]);
       }
     }
-    return getErrMsg(res);
+    return _error(res);
   }
 
   static Future<LoadingState<void>> voteOnSponsorTime({
@@ -106,7 +178,7 @@ abstract final class SponsorBlock {
         'userID': Pref.blockUserID,
       }),
     );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
+    return res.status == 200 ? const Success(null) : _writeError(res);
   }
 
   /// Reports a skip. The server takes [uuid] from the query string.
@@ -117,12 +189,16 @@ abstract final class SponsorBlock {
       }),
       data: const {},
     );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
+    return res.status == 200 ? const Success(null) : _error(res);
   }
 
   static Future<LoadingState<void>> healthCheck() async {
-    final res = await _get(SponsorBlockApi.ready);
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
+    final res = await _get(
+      SponsorBlockApi.ready,
+      retry: SponsorBlockRetry.single,
+      timeout: _lookupTimeout,
+    );
+    return res.status == 200 ? const Success(null) : _error(res);
   }
 
   static Future<LoadingState<UserInfo>> userInfo(
@@ -134,13 +210,14 @@ abstract final class SponsorBlock {
         'userID': userId ?? Pref.blockUserID,
         'values': jsonEncode(query),
       }),
+      retry: SponsorBlockRetry.single,
     );
-    if (res.statusCode == 200) {
+    if (res.status == 200) {
       if (res.data case final Map<String, dynamic> data) {
         return Success(UserInfo.fromJson(data));
       }
     }
-    return getErrMsg(res);
+    return _error(res);
   }
 
   static Future<LoadingState<List<SegmentItemModel>>> postSkipSegments({
@@ -168,12 +245,12 @@ abstract final class SponsorBlock {
       },
     );
 
-    if (res.statusCode == 200) {
+    if (res.status == 200) {
       if (res.data case final List list) {
         return Success([for (final i in list) SegmentItemModel.fromJson(i)]);
       }
     }
-    return getErrMsg(res);
+    return _writeError(res);
   }
 
   /// YouTube video that [bvid] / [cid] is bound to, if any.
@@ -184,9 +261,13 @@ abstract final class SponsorBlock {
     required String bvid,
     required int cid,
   }) async {
-    final res = await _get(SponsorBlockApi.portVideoPath(bvid));
+    final res = await _get(
+      SponsorBlockApi.portVideoPath(bvid),
+      retry: SponsorBlockRetry.single,
+      validate: _isList,
+    );
 
-    if (res.statusCode == 200) {
+    if (res.status == 200) {
       if (res.data case final List list) {
         final ytbId = SponsorBlockApi.matchPortVideo(list, bvid, cid);
         if (ytbId != null) {
@@ -195,7 +276,7 @@ abstract final class SponsorBlock {
         return const Error('未找到数据', code: 404);
       }
     }
-    return getErrMsg(res);
+    return _error(res);
   }
 
   static Future<LoadingState<String>> postPortVideo({
@@ -216,13 +297,13 @@ abstract final class SponsorBlock {
       },
     );
 
-    if (res.statusCode == 200) {
+    if (res.status == 200) {
       if (res.data case final Map<String, dynamic> data) {
         if (data['UUID'] case String uuid) {
           return Success(uuid);
         }
       }
     }
-    return getErrMsg(res);
+    return _writeError(res);
   }
 }

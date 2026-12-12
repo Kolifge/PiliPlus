@@ -12,6 +12,10 @@ class RetryInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    // Requests marked `noRetry` recover on their own.
+    if (err.requestOptions.extra['noRetry'] ?? false) {
+      return handler.next(err);
+    }
     if (err.requestOptions.responseType == ResponseType.stream) {
       return handler.next(err);
     }

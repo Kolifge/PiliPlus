@@ -37,8 +37,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   String _userId = Pref.blockUserID;
   bool _blockToast = Pref.blockToast;
   String _blockServer = Pref.blockServer;
+  final _followOfficial = Pref.blockFollowOfficial.obs;
   bool _blockTrack = Pref.blockTrack;
   final _serverStatus = Rxn<bool>();
+  final _activeServer = Pref.blockActiveServer.obs;
   final _userInfo = LoadingState<UserInfo>.loading().obs;
 
   Box setting = GStorage.setting;
@@ -58,6 +60,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
 
   Future<void> _checkServerStatus() async {
     _serverStatus.value = (await SponsorBlock.healthCheck()).isSuccess;
+    _activeServer.value = SponsorBlock.activeNode;
   }
 
   Future<void> _getUserInfo() async {
@@ -303,6 +306,36 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     },
   );
 
+  Widget _followOfficialItem(TextStyle titleStyle, TextStyle subTitleStyle) =>
+      Obx(() {
+        void update() {
+          _followOfficial.value = !_followOfficial.value;
+          setting.put(SettingBoxKey.blockFollowOfficial, _followOfficial.value);
+          _checkServerStatus();
+          _getUserInfo();
+        }
+
+        return ListTile(
+          dense: true,
+          onTap: update,
+          title: Text('跟随官方节点', style: titleStyle),
+          subtitle: Text(
+            _followOfficial.value
+                ? '当前节点：${_activeServer.value}'
+                : '已关闭，使用自定义服务器地址',
+            style: subTitleStyle,
+          ),
+          trailing: Transform.scale(
+            alignment: Alignment.centerRight,
+            scale: 0.8,
+            child: Switch(
+              value: _followOfficial.value,
+              onChanged: (val) => update(),
+            ),
+          ),
+        );
+      });
+
   Widget _blockServerItem(
     ThemeData theme,
     TextStyle titleStyle,
@@ -311,6 +344,8 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     builder: (context) {
       return ListTile(
         dense: true,
+        // The address is not in use while the official nodes are followed.
+        enabled: !_followOfficial.value,
         onTap: () {
           _textController.text = _blockServer;
           showDialog(
@@ -363,7 +398,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           style: titleStyle,
         ),
         subtitle: Text(
-          _blockServer,
+          _followOfficial.value ? '已由官方节点列表管理' : _blockServer,
           style: subTitleStyle,
         ),
       );
@@ -510,7 +545,13 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           ),
           sliverDivider,
           SliverToBoxAdapter(
-            child: _blockServerItem(theme, titleStyle, subTitleStyle),
+            child: _followOfficialItem(titleStyle, subTitleStyle),
+          ),
+          sliverDivider,
+          SliverToBoxAdapter(
+            child: Obx(
+              () => _blockServerItem(theme, titleStyle, subTitleStyle),
+            ),
           ),
           dividerL,
           SliverToBoxAdapter(child: _aboutItem(titleStyle, subTitleStyle)),
