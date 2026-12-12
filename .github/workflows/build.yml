@@ -41,6 +41,12 @@ on:
                 default: true
                 type: boolean
 
+            android_dev_variant:
+                description: "Build Android as the dev variant (installs next to the official app)"
+                required: false
+                default: false
+                type: boolean
+
             tag:
                 description: "tag"
                 required: false
@@ -53,6 +59,9 @@ jobs:
         name: Release Android
         runs-on: ubuntu-latest
         permissions: write-all
+        env:
+            # Keeps the artifacts of the dev variant apart from the regular ones.
+            android_suffix: ${{ github.event.inputs.android_dev_variant == 'true' && 'dev_' || '' }}
 
         steps:
             - name: 代码迁出
@@ -100,7 +109,7 @@ jobs:
 
             - name: Flutter Build Release Apk
               if: ${{ github.event_name == 'workflow_dispatch' }}
-              run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
+              run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json ${{ github.event.inputs.android_dev_variant == 'true' && '--android-project-arg dev=1' || '' }} --no-pub
 
             - name: Flutter Build Dev Apk
               if: ${{ github.event_name == 'pull_request' }}
@@ -111,7 +120,7 @@ jobs:
               run: |
                   for file in build/app/outputs/flutter-apk/app-*-release.apk; do
                     abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
-                    mv "$file" "PiliPlus_android_${{ env.version }}_${abi}.apk"
+                    mv "$file" "PiliPlus_android_${{ env.android_suffix }}${{ env.version }}_${abi}.apk"
                   done
               shell: bash
 
@@ -127,21 +136,21 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_arm64-v8a
+                  name: Android_${{ env.android_suffix }}arm64-v8a
                   path: PiliPlus_android_*_arm64-v8a.apk
 
             - name: 上传
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_armeabi-v7a
+                  name: Android_${{ env.android_suffix }}armeabi-v7a
                   path: PiliPlus_android_*_armeabi-v7a.apk
 
             - name: 上传
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_x86_64
+                  name: Android_${{ env.android_suffix }}x86_64
                   path: PiliPlus_android_*_x86_64.apk
 
     ios:
