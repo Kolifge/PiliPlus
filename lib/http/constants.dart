@@ -14,5 +14,6 @@ abstract final class HttpString {
   static const String accountBaseUrl = 'https://account.bilibili.com';
   static const String mallBaseUrl = 'https://mall.bilibili.com';
 
-  static const String sponsorBlockBaseUrl = 'https://www.bsbsb.top';
+  /// Default SponsorBlock server, the first of `officialSponsorBlockNodes`.
+  static const String sponsorBlockBaseUrl = 'https://bsb.prts.cc';
 }
