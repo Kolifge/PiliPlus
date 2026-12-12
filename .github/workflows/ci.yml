@@ -52,9 +52,6 @@ jobs:
             - name: Analyze
               run: flutter analyze --no-fatal-infos
 
-            - name: Test
-              run: flutter test
-
             # Only Dart files added on this branch are checked, so that editing an
             # existing file never forces a whole-file reformat.
             - name: Check format
@@ -65,3 +62,6 @@ jobs:
                   else
                     echo "No new Dart files to check."
                   fi
+
+            - name: Test
+              run: flutter test
