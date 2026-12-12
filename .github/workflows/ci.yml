@@ -1,0 +1,57 @@
+name: Test
+
+on:
+    push:
+        branches:
+            - "**"
+    pull_request:
+        branches:
+            - main
+    workflow_dispatch:
+
+concurrency:
+    group: test-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    test:
+        name: Analyze and test
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        permissions:
+            contents: read
+
+        steps:
+            - name: 代码迁出
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: 安装Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  flutter-version-file: pubspec.yaml
+                  cache: true
+
+            # Same patch set as the Android build. Also runs `flutter pub get`.
+            - name: Apply Patch
+              shell: pwsh
+              run: lib/scripts/patch.ps1 Android
+
+            - name: Analyze
+              run: flutter analyze
+
+            - name: Test
+              run: flutter test
+
+            # Only Dart files added on this branch are checked, so that editing an
+            # existing file never forces a whole-file reformat.
+            - name: Check format
+              run: |
+                  mapfile -t files < <(git diff --name-only --diff-filter=A origin/main...HEAD -- '*.dart')
+                  if [ ${#files[@]} -gt 0 ]; then
+                    dart format --output=none --set-exit-if-changed "${files[@]}"
+                  else
+                    echo "No new Dart files to check."
+                  fi
